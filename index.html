@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>閉じ込めた空気をおしてみよう</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            touch-action: none; /* モバイルでのプルダウン更新を無効化 */
+            overflow: hidden; /* スクロールバーを隠す */
+        }
+        .particle {
+            position: absolute;
+            width: 8px; /* 0.5rem */
+            height: 8px; /* 0.5rem */
+            background-color: #38bdf8; /* sky-500 */
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="bg-sky-100 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl mx-auto">
+        <div class="bg-white rounded-xl shadow-lg p-6 text-center mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-sky-700">閉じ込めた空気をおしてみよう</h1>
+            <p class="text-gray-600 mt-2">ピストンをマウスや指（ゆび）でグーッとおしてみよう。</p>
+        </div>
+
+        <div id="app-container" class="bg-white rounded-xl shadow-lg p-6 md:p-8 relative">
+            <!-- 注射器本体 -->
+            <div id="syringe-container" class="w-full h-32 md:h-40 bg-gray-200 rounded-lg border-4 border-gray-300 relative flex items-center">
+                <!-- 空気の部屋（パーティクルが存在する場所） -->
+                <div id="air-chamber" class="h-full relative">
+                    <!-- 空気パーティクルはJSでここに追加されます -->
+                </div>
+
+                <!-- ピストン (修正版) -->
+                <div id="piston" class="absolute top-0 h-full flex items-center cursor-pointer z-10" style="left: 50%;">
+                    <!-- プランジャーヘッド -->
+                    <div class="w-6 h-full bg-gray-600 rounded-r-md border-l-4 border-gray-800"></div>
+                    <!-- ピストンシャフト (長くした) -->
+                    <div class="h-2 bg-gray-400" style="width: 500px;"></div>
+                </div>
+                
+                <!-- 注射器の先端 -->
+                <div class="absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 flex items-center">
+                    <!-- 注射器の先端のテーパー部分 -->
+                    <div class="w-10 h-10 bg-gray-300" style="clip-path: polygon(0% 25%, 100% 40%, 100% 60%, 0% 75%);"></div>
+                    <!-- 先端の閉じた部分 -->
+                    <div class="w-2 h-4 bg-gray-500"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM要素 ---
+        const syringeContainer = document.getElementById('syringe-container');
+        const piston = document.getElementById('piston');
+        const airChamber = document.getElementById('air-chamber');
+
+        // --- 定数 ---
+        const PARTICLE_COUNT = 50;
+        const PARTICLE_SIZE = 8; // 粒のサイズ
+        const PISTON_HEAD_WIDTH = 24;
+        const MIN_PISTON_POSITION_PERCENT = 25; // 25%の位置で止まる
+
+        // --- 状態管理 ---
+        let isDragging = false;
+        let particles = [];
+        let containerRect = syringeContainer.getBoundingClientRect();
+        let initialChamberWidth = 0; // 初期の空気の部屋の幅を保存
+
+        // --- 関数 ---
+
+        /**
+         * 1つの空気の粒（パーティクル）を作成して返す
+         */
+        function createParticle() {
+            const particleEl = document.createElement('div');
+            particleEl.className = 'particle';
+            airChamber.appendChild(particleEl);
+            return {
+                element: particleEl,
+                x: 0,
+                y: 0,
+                vx: (Math.random() - 0.5) * 2.5, // -1.25から1.25の間のランダムなx方向の速度
+                vy: (Math.random() - 0.5) * 2.5  // -1.25から1.25の間のランダムなy方向の速度
+            };
+        }
+
+        /**
+         * 全てのパーティクルを初期化する
+         */
+        function initializeParticles() {
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                particles.push(createParticle());
+            }
+        }
+        
+        /**
+         * ピストンの位置と空気の部屋の幅を更新する
+         * @param {number} x - マウス/タッチイベントのclientX座標
+         */
+        function movePiston(x) {
+            // 注射器コンテナに対する相対的な位置を計算
+            let newLeft = x - containerRect.left;
+
+            // ピストンの移動範囲を定義
+            const minLeft = containerRect.width * (MIN_PISTON_POSITION_PERCENT / 100);
+            const maxLeft = containerRect.width - PISTON_HEAD_WIDTH;
+
+            // 新しい位置を範囲内に制限
+            if (newLeft < minLeft) {
+                newLeft = minLeft;
+            }
+            if (newLeft > maxLeft) {
+                newLeft = maxLeft;
+            }
+
+            // ピストンに新しい位置を適用
+            piston.style.left = `${newLeft}px`;
+            
+            // 空気の部屋の幅をピストンの位置に合わせる
+            airChamber.style.width = `${newLeft}px`;
+            
+            // ピストン移動時に粒が壁の外に取り残されないようにする
+            const chamberWidth = airChamber.offsetWidth;
+            particles.forEach(p => {
+                if (p.x > chamberWidth - PARTICLE_SIZE) {
+                    p.x = chamberWidth - PARTICLE_SIZE;
+                    // ピストンに当たったように見せるため、x方向の速度を反転させる
+                    if (p.vx > 0) {
+                        p.vx *= -1;
+                    }
+                }
+            });
+        }
+        
+        /**
+         * アニメーションループ。パーティクルの動きを計算し続ける
+         */
+        function animationLoop() {
+            const chamberWidth = airChamber.offsetWidth;
+            const chamberHeight = airChamber.offsetHeight;
+
+            // 圧縮率に基づいて粒の速度を変える
+            const compressionRatio = initialChamberWidth > 0 ? initialChamberWidth / chamberWidth : 1;
+            // 速度が極端になりすぎないように、最小値と最大値を設定
+            const speedMultiplier = Math.min(Math.max(0.5 + Math.sqrt(compressionRatio), 1), 4);
+
+            particles.forEach(p => {
+                // 計算した速度を適用して位置を更新
+                p.x += p.vx * speedMultiplier;
+                p.y += p.vy * speedMultiplier;
+
+                // 壁との衝突判定
+                if (p.x <= 0) { // 左の壁
+                    p.x = 0;
+                    p.vx *= -1;
+                }
+                if (p.x >= chamberWidth - PARTICLE_SIZE) { // 右の壁 (ピストン)
+                    p.x = chamberWidth - PARTICLE_SIZE;
+                    p.vx *= -1;
+                }
+                if (p.y <= 0) { // 上の壁
+                    p.y = 0;
+                    p.vy *= -1;
+                }
+                if (p.y >= chamberHeight - PARTICLE_SIZE) { // 下の壁
+                    p.y = chamberHeight - PARTICLE_SIZE;
+                    p.vy *= -1;
+                }
+
+                // 新しい位置を要素に適用
+                p.element.style.transform = `translate(${p.x}px, ${p.y}px)`;
+            });
+
+            // 次のフレームで再度この関数を呼び出す
+            requestAnimationFrame(animationLoop);
+        }
+
+        // --- イベントリスナー ---
+
+        function onDragStart(e) {
+            isDragging = true;
+            piston.classList.add('cursor-grabbing');
+            containerRect = syringeContainer.getBoundingClientRect();
+        }
+
+        function onDragMove(e) {
+            if (!isDragging) return;
+            e.preventDefault(); // ドラッグ中のスクロールを防止
+            const clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+            movePiston(clientX);
+        }
+
+        function onDragEnd() {
+            isDragging = false;
+            piston.classList.remove('cursor-grabbing');
+        }
+
+        // マウスイベント
+        piston.addEventListener('mousedown', onDragStart);
+        window.addEventListener('mousemove', onDragMove);
+        window.addEventListener('mouseup', onDragEnd);
+
+        // タッチイベント
+        piston.addEventListener('touchstart', onDragStart);
+        window.addEventListener('touchmove', onDragMove, { passive: false });
+        window.addEventListener('touchend', onDragEnd);
+        
+        // ウィンドウリサイズへの対応
+        window.addEventListener('resize', () => {
+            containerRect = syringeContainer.getBoundingClientRect();
+            const currentPercentage = (piston.offsetLeft / containerRect.width) * 100;
+            const newLeftPx = containerRect.width * (currentPercentage / 100);
+            movePiston(newLeftPx + containerRect.left);
+        });
+
+
+        // --- 初期化処理 ---
+        function initialize() {
+            initializeParticles();
+            
+            // ピストンの初期位置を設定 (例: 80%の位置)
+            const initialPistonPos = containerRect.width * 0.8;
+            piston.style.left = `${initialPistonPos}px`;
+            airChamber.style.width = `${initialPistonPos}px`;
+
+            // アニメーションで使うために、最初の空気の部屋の幅を保存しておく
+            initialChamberWidth = airChamber.offsetWidth;
+
+            // アニメーション開始前にパーティクルの初期位置をランダムに設定
+            const chamberWidth = airChamber.offsetWidth;
+            const chamberHeight = airChamber.offsetHeight;
+            particles.forEach(p => {
+                p.x = Math.random() * (chamberWidth - PARTICLE_SIZE);
+                p.y = Math.random() * (chamberHeight - PARTICLE_SIZE);
+            });
+
+            // アニメーションを開始
+            animationLoop();
+        }
+
+        // 初期化コードを実行
+        initialize();
+
+    </script>
+</body>
+</html>
